@@ -23,6 +23,9 @@ curl() {
     valid) printf '%s\n' '{"choices":[{"message":{"content":"synthetic safe reply"}}]}' ;;
     transport) printf '%s\n' '{"choices":[{"message":{"content":"SYNTHETIC_PRIVATE_MARKER"}}]}'; printf '%s\n' SYNTHETIC_PRIVATE_MARKER >&2; return 22 ;;
     nonstring) printf '%s\n' '{"choices":[{"message":{"content":{"value":"SYNTHETIC_PRIVATE_MARKER"}}}]}' ;;
+    multidoc) printf '%s\n' '{"choices":[{"message":{"content":{"value":"SYNTHETIC_PRIVATE_MARKER"}}}]}' '{"choices":[{"message":{"content":"synthetic safe reply"}}]}' ;;
+    two_valid) printf '%s\n' '{"choices":[{"message":{"content":"SYNTHETIC_PRIVATE_MARKER"}}]}' '{"choices":[{"message":{"content":"synthetic safe reply"}}]}' ;;
+    trailing_invalid) printf '%s\n' '{"choices":[{"message":{"content":"SYNTHETIC_PRIVATE_MARKER"}}]}' '{' ;;
     *) return 22 ;;
   esac
 }
@@ -42,7 +45,7 @@ grep -Fq 'response omitted' "$stderr_file" || {
   exit 1
 }
 
-for MOCK_CURL_RESPONSE in transport nonstring; do
+for MOCK_CURL_RESPONSE in transport nonstring multidoc two_valid trailing_invalid; do
   output=$(ask_model 'system' 'user payload' 2>"$stderr_file") || {
     echo 'model failure must return normally with no answer' >&2
     exit 1

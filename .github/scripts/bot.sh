@@ -25,7 +25,7 @@ repo="$GITHUB_REPOSITORY"
 
 ask_model() { # $1 = system prompt, $2 = user payload, $3 = "json" for JSON mode; prints the answer
   local body="${2:0:$MAX_CHARS}" extra
-  local req resp
+  local req resp answer
   extra='{}'
   [ "${3:-}" = "json" ] && extra='{ "response_format": { "type": "json_object" } }'
   req=$(jq -n --arg sys "$1" --arg body "$body" --argjson extra "$extra" \
@@ -39,11 +39,13 @@ ask_model() { # $1 = system prompt, $2 = user payload, $3 = "json" for JSON mode
     log "model API request failed or returned no usable answer; response omitted"
     return 0
   fi
-  if ! jq -e '.choices[0].message.content | type == "string" and length > 0' <<<"$resp" >/dev/null 2>&1; then
+  # jq normally accepts a stream of JSON documents. Validate and extract a
+  # single response atomically so a later valid document cannot mask an invalid one.
+  if ! answer=$(jq -e -r -s 'if length == 1 and (.[0].choices[0].message.content | type == "string" and length > 0) then .[0].choices[0].message.content else empty end' <<<"$resp" 2>/dev/null); then
     log "model API request failed or returned no usable answer; response omitted"
     return 0
   fi
-  jq -r '.choices[0].message.content' <<<"$resp"
+  printf '%s\n' "$answer"
 }
 
 # repo_context prints a bounded, structural view of the tree: the root files,
