@@ -65,6 +65,27 @@ MOCK_CURL_RESPONSE=valid
 output=$(ask_model 'system' 'user payload' 2>"$stderr_file")
 [ "$output" = 'synthetic safe reply' ] || { echo 'normal model answer changed' >&2; exit 1; }
 
+# Test the real inner-response parser without executing the event handler.
+eval "$(sed -n '/^parse_triage()/,/^}$/p' "$bot")"
+[ "$(type -t parse_triage)" = function ] || { echo 'parse_triage missing' >&2; exit 1; }
+for valid in '{"comment":"","labels":["bug"]}' '{"comment":"safe reply","labels":[]}'; do
+  output=$(parse_triage "$valid" 2>"$stderr_file") || exit 1
+  [ "$output" = "$valid" ] || { echo 'valid triage changed' >&2; exit 1; }
+done
+for invalid in \
+  '{"comment":{"value":"SYNTHETIC_PRIVATE_MARKER"},"labels":[]}' \
+  '{"comment":"ok","labels":[{"value":"SYNTHETIC_PRIVATE_MARKER"}]}' \
+  '{"comment":"ok","labels":[]}{"comment":"other","labels":[]}' \
+  '{"comment":"SYNTHETIC_PRIVATE_MARKER","labels":[]} {' \
+  '{"comment":"ok"}' 'null' '[]'; do
+  if output=$(parse_triage "$invalid" 2>"$stderr_file"); then
+    echo 'invalid triage accepted' >&2; exit 1
+  fi
+  [ -z "$output" ] && [ ! -s "$stderr_file" ] || {
+    echo 'invalid triage emitted untrusted diagnostics' >&2; exit 1
+  }
+done
+
 # The event handler must never echo the complete model response into logs.
 if grep -Eq 'log "raw (json|response):' "$bot"; then
   echo 'untrusted model output logging reintroduced' >&2

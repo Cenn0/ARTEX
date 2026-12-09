@@ -48,6 +48,13 @@ ask_model() { # $1 = system prompt, $2 = user payload, $3 = "json" for JSON mode
   printf '%s\n' "$answer"
 }
 
+# Validate the inner JSON response independently of the HTTP response envelope.
+# Reject multiple documents and non-string comment/label values without logging
+# the untrusted payload. Empty comments are allowed for labels-only triage.
+parse_triage() {
+  jq -e -c -s 'if length == 1 and (.[0] | type == "object") then .[0] | if (.comment | type == "string") and (.labels | type == "array") and all(.labels[]; type == "string") then {comment, labels} else empty end else empty end' <<<"$1" 2>/dev/null
+}
+
 # repo_context prints a bounded, structural view of the tree: the root files,
 # every directory with its file count, and the paths a question is usually
 # about. It is a summary, not a listing, and the prompts say so: an earlier
@@ -141,9 +148,13 @@ $body
 Repository file list:
 $(repo_context)" json)
     [ -z "$answer" ] && { log "model returned nothing"; exit 0; }
+    if ! triage=$(parse_triage "$answer"); then
+      log "invalid model triage response; response omitted"
+      exit 0
+    fi
     log "model triage response received"
-    comment=$(jq -r '.comment // empty' <<<"$answer" 2>/dev/null)
-    reply_labels=$(jq -r 'if (.labels | type) == "array" then (.labels | map(tostring) | join(",")) else "" end' <<<"$answer" 2>/dev/null)
+    comment=$(jq -r '.comment' <<<"$triage" 2>/dev/null)
+    reply_labels=$(jq -r '.labels | join(",")' <<<"$triage" 2>/dev/null)
     [ -z "$reply_labels" ] && reply_labels="none"
     # Only apply_labels may log labels, after its fixed allowlist check.
     if [ "$maintainer_opened" = true ]; then
