@@ -120,4 +120,37 @@ if grep -Eq 'ref:.*(pull_request\.head|refs/pull/)' "$workflow"; then
   exit 1
 fi
 
+# Test the real publication function with a mocked GitHub CLI. Successful
+# and failed API responses can both contain the submitted comment body.
+eval "$(sed -n '/^post_comment()/,/^}$/p' "$bot")"
+[ "$(type -t post_comment)" = function ] || exit 1
+repo=Cenn0/ARTEX
+FOOTER='synthetic footer'
+comment_capture=$(mktemp)
+trap 'rm -f "$stderr_file" "$comment_capture"' EXIT
+gh() {
+  [ "$*" = "api --method POST repos/Cenn0/ARTEX/issues/42/comments --input -" ] || return 98
+  cat > "$comment_capture" || return 99
+  printf '%s\n' SYNTHETIC_PRIVATE_MARKER
+  printf '%s\n' SYNTHETIC_PRIVATE_MARKER >&2
+  return "$MOCK_GH_STATUS"
+}
+MOCK_GH_STATUS=0
+comment=$'literal -n\n"quoted" \\ backslash'
+output=$(post_comment 42 "$comment" 2>"$stderr_file") || exit 1
+[ -z "$output" ] && [ ! -s "$stderr_file" ] || {
+  echo 'successful comment publication leaked diagnostics' >&2; exit 1;
+}
+expected=$(printf '%s\n\n%s\n' "$comment" "$FOOTER" | jq -Rs '{body: .}')
+[ "$(cat "$comment_capture")" = "$expected" ] || {
+  echo 'comment body changed' >&2; exit 1;
+}
+MOCK_GH_STATUS=1
+if output=$(post_comment 42 "$comment" 2>"$stderr_file"); then
+  echo 'failed comment publication reported success' >&2; exit 1
+fi
+[ -z "$output" ] && [ "$(cat "$stderr_file")" = '[bot] comment publication failed' ] || {
+  echo 'failed comment publication leaked diagnostics' >&2; exit 1;
+}
+
 echo 'ok: bot redacts diagnostics and checks out trusted workflow code'

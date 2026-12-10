@@ -81,11 +81,12 @@ repo_context() {
 }
 
 post_comment() { # $1 = issue or PR number, $2 = markdown text
-  { echo "$2"; echo; echo "$FOOTER"; } > /tmp/bot-comment.md
-  if gh issue view "$1" --json pull_request --jq '.pull_request' | grep -q .; then
-    gh pr comment "$1" --body-file /tmp/bot-comment.md
-  else
-    gh issue comment "$1" --body-file /tmp/bot-comment.md
+  # Issues and PRs share the same comments endpoint. Keep the payload on stdin
+  # and never forward the API response (including errors) to public job logs.
+  if ! printf '%s\n\n%s\n' "$2" "$FOOTER" | jq -Rs '{body: .}' 2>/dev/null \
+    | gh api --method POST "repos/$repo/issues/$1/comments" --input - >/dev/null 2>&1; then
+    log "comment publication failed"
+    return 1
   fi
 }
 
