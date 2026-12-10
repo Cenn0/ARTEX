@@ -129,7 +129,7 @@ FOOTER='synthetic footer'
 comment_capture=$(mktemp)
 trap 'rm -f "$stderr_file" "$comment_capture"' EXIT
 gh() {
-  [ "$*" = "api --method POST repos/Cenn0/ARTEX/issues/42/comments --input -" ] || return 98
+  [ "$*" = "api --method POST repos/$repo/issues/42/comments --input -" ] || return 98
   cat > "$comment_capture" || return 99
   printf '%s\n' SYNTHETIC_PRIVATE_MARKER
   printf '%s\n' SYNTHETIC_PRIVATE_MARKER >&2
@@ -141,8 +141,9 @@ output=$(post_comment 42 "$comment" 2>"$stderr_file") || exit 1
 [ -z "$output" ] && [ ! -s "$stderr_file" ] || {
   echo 'successful comment publication leaked diagnostics' >&2; exit 1;
 }
-expected=$(printf '%s\n\n%s\n' "$comment" "$FOOTER" | jq -Rs '{body: .}')
-[ "$(cat "$comment_capture")" = "$expected" ] || {
+# Decode the captured request independently; the sentinel preserves trailing newlines.
+expected=$(printf '%s\n\n%s\n.' "$comment" "$FOOTER")
+[ "$(jq -e -r -j '.body + "."' "$comment_capture")" = "$expected" ] || {
   echo 'comment body changed' >&2; exit 1;
 }
 MOCK_GH_STATUS=1
